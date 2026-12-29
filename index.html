@@ -50,9 +50,7 @@
   .hearts button { width: 58px; padding: 2px; border: 0; background: none; }
   .hearts svg { display: block; width: 44px; margin: auto; }
   .hearts path { fill: #fff; stroke: var(--off); stroke-width: 1.6; }
-  .hearts text { fill: var(--muted); font-size: 9px; text-anchor: middle; }
   .hearts .on path { fill: var(--maroon); stroke: var(--maroon); }
-  .hearts .on text { fill: #fff; }
   .status { text-align: center; font-size: 13px; color: var(--muted); min-height: 20px; }
   .status.err { color: #a3201f; font-weight: 600; }
   .cal { padding: 10px 12px 14px; }
@@ -88,13 +86,14 @@
       <button id="back">Back to today</button>
     </div>
     <div class="card list" id="list"></div>
-    <div class="card hearts" id="hearts" role="group" aria-label="Heart, 1 to 5"></div>
+    <div class="card hearts" id="hearts" role="group" aria-label="Hearts"></div>
     <div class="status" id="status" aria-live="polite"></div>
   </section>
   <section id="history" hidden><div class="card cal" id="cal"></div></section>
 </main>
 <script>
-// Entries are kept only on this phone, one record per day: { d: [ids completed], g: heart 1-5, or 0 }.
+// Entries are kept only on this phone, one record per day: { d: [ids completed], h: [hearts ticked, 1-5] }.
+// Days saved before the hearts became separate ticks have g, a grade: g 3 is read as hearts 1, 2 and 3.
 // The ids are what is stored, so a label can be reworded without losing past entries.
 const ITEMS = [['tahajjud', 'Tahajjud'], ['morning', 'Morning Wird'], ['duha', 'Duha'], ['quran', 'Quran / Translation'], ['dalail', 'Dalail'],
   ['bahr', 'Hizb al Bahr'], ['manzil', 'Manzil Wadhifa'], ['awabeen', 'Awabeen'], ['evening', 'Evening Wird'], ['tasbihaat', 'Tasbihaat AyatulKursi'],
@@ -114,28 +113,28 @@ function load() {
   catch (e) { bad = true; return {}; }
 }
 let data = load();
-const rec = d => data[d] || { d: [], g: 0 };
+const rec = d => { const r = data[d] || {}; return { d: r.d || [], h: r.h || [1, 2, 3, 4, 5].filter(x => x <= (r.g || 0)) }; };
 const count = r => ITEMS.filter(([id]) => r.d.includes(id)).length;
 function say(text, err) { $('#status').textContent = text; $('#status').className = 'status' + (err ? ' err' : ''); }
 function save(change) {
   data = load();   // the newest copy, in case the app is open twice
   if (bad) return say('Not saved: this phone is not letting the app keep entries.', true);
-  const old = rec(cur), r = { d: old.d.slice(), g: old.g };
+  const old = rec(cur), r = { d: old.d.slice(), h: old.h.slice() };
   change(r);
-  if (r.d.length || r.g) data[cur] = r; else delete data[cur];
+  if (r.d.length || r.h.length) data[cur] = r; else delete data[cur];
   try { localStorage.setItem(KEY, JSON.stringify(data)); say('Saved ✓'); }
   catch (e) { data = load(); say('Not saved: this phone is not letting the app keep entries.', true); }
   daily();
 }
 
 $('#list').innerHTML = ITEMS.map(([id, t]) => '<button data-id="' + id + '"><span class="box"></span><span>' + t + '</span></button>').join('');
-$('#hearts').innerHTML = [1, 2, 3, 4, 5].map(g => '<button data-g="' + g + '" aria-label="' + g + ' of 5"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
-  HEART + '"/><text x="12" y="14.5">' + g + '</text></svg></button>').join('');
+$('#hearts').innerHTML = [1, 2, 3, 4, 5].map(g => '<button data-g="' + g + '" aria-label="Heart ' + g + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
+  HEART + '"/></svg></button>').join('');
 
 function daily() {
   const r = rec(cur), t = today(), left = N - count(r);
   document.querySelectorAll('#list button').forEach(b => b.setAttribute('aria-pressed', r.d.includes(b.dataset.id)));
-  document.querySelectorAll('#hearts button').forEach(b => { b.className = +b.dataset.g <= r.g ? 'on' : ''; b.setAttribute('aria-pressed', +b.dataset.g === r.g); });
+  document.querySelectorAll('#hearts button').forEach(b => { const on = r.h.includes(+b.dataset.g); b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', on); });
   $('#label').textContent = longDate(cur);
   $('#left').textContent = (cur === t ? 'Today · ' : '') + (left ? left + ' left' : 'All done');
   $('#next').disabled = cur >= t;
@@ -151,8 +150,8 @@ function cell(n, any) {
     box('empty') + (n ? '<svg y="' + top + '" width="42" height="' + (42 - top) + '" viewBox="0 ' + top + ' 42 ' + (42 - top) + '">' + box('olive-2') + '</svg>' : '')) + '</svg>';
 }
 function detail(d) {
-  const r = data[d];
-  return r ? count(r) + ' of ' + N + ' completed · Heart ' + (r.g ? r.g + ' of 5' : 'not graded') : 'Nothing entered';
+  const r = rec(d);
+  return data[d] ? count(r) + ' of ' + N + ' completed · Hearts ' + r.h.length + ' of 5' : 'Nothing entered';
 }
 function cal() {
   const t = today(), first = (Object.keys(data).sort()[0] || t).slice(0, 7);
@@ -180,7 +179,7 @@ function tab(name) {
 
 $('nav').onclick = e => { const b = e.target.closest('button'); if (b) tab(b.dataset.tab); };
 $('#list').onclick = e => { const b = e.target.closest('button'); if (b) save(r => { const id = b.dataset.id; r.d = r.d.includes(id) ? r.d.filter(x => x !== id) : [...r.d, id]; }); };
-$('#hearts').onclick = e => { const b = e.target.closest('button'); if (b) save(r => { r.g = r.g === +b.dataset.g ? 0 : +b.dataset.g; }); };
+$('#hearts').onclick = e => { const b = e.target.closest('button'); if (b) save(r => { const g = +b.dataset.g; r.h = r.h.includes(g) ? r.h.filter(x => x !== g) : [...r.h, g].sort(); }); };
 $('#prev').onclick = () => go(addDays(cur, -1));
 $('#next').onclick = () => go(addDays(cur, 1));
 $('#back').onclick = () => go(today());
